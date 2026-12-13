@@ -19,10 +19,13 @@ python aethermoore.py train
 python aethermoore.py train --status
 ```
 
-Set `GEOSEAL_KEY` in the local environment to bind receipts to an owner key.
-Without it, GeoSeal uses its documented reproducible demo key. GeoSeal supplies
-integrity and context binding here, not encryption; approved dialogue can be
-exported to ordinary JSONL with `/export` when a trainer needs it.
+Set a high-entropy `GEOSEAL_KEY` before opening a Clay session. Clay will refuse
+to start without it. Keep the key you used for any existing keyed session; a
+different key cannot verify it. Old demo-key sessions and receipts are not
+trusted by this version. Preserve originals separately and use a new session
+with a new key rather than treating old seals as trusted.
+GeoSeal supplies integrity and context binding, not encryption. Approved
+dialogue can be exported to ordinary JSONL with `/export` when a trainer needs it.
 
 ## A real session
 

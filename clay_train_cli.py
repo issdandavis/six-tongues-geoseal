@@ -37,7 +37,7 @@ import urllib.request
 import uuid
 import zlib
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, Iterable, Optional
 
 from aethermoore import TONGUES, decode, encode, geoseal_decrypt, geoseal_encrypt
@@ -46,7 +46,7 @@ from aethermoore import TONGUES, decode, encode, geoseal_decrypt, geoseal_encryp
 VERSION = 1
 DEFAULT_HOME = Path(os.environ.get("CLAY_TRAIN_HOME", Path.home() / ".clay" / "training-studio"))
 LOCAL_TRAIN = Path(r"C:\dev\clay-quines\home\local_train\local_train.py")
-LOCAL_TRAIN_ROOT = LOCAL_TRAIN.parents[2]
+LOCAL_TRAIN_ROOT = Path(str(PureWindowsPath(LOCAL_TRAIN).parents[2]))
 LOCAL_RUNS = LOCAL_TRAIN.parent / "runs"
 DIALOGUE_QUINE = Path(r"C:\dev\clay-quines\home\ingest\dialogue_quine\dialogue_quine.py")
 OPCODE_GRAPH = Path(r"C:\dev\clay-quines\clay-math\clay_math\charged_opcode_graph.py")
@@ -64,7 +64,7 @@ FOURIER_FLASHCARD_TRAINING = Path(
 WORD_EXPLANATION_TRAINING = Path(
     r"C:\dev\clay-quines\clay-math\clay_math\word_explanation_training.py"
 )
-OPCODE_ROOT = OPCODE_GRAPH.parents[1]
+OPCODE_ROOT = Path(str(PureWindowsPath(OPCODE_GRAPH).parents[1]))
 KAGGRICULTURE_ROOT = Path(r"C:\dev\kaggriculture")
 KAGGRICULTURE_COMPARE = KAGGRICULTURE_ROOT / "compare_agents.py"
 KAGGRICULTURE_TARGET_SOURCE = KAGGRICULTURE_ROOT / "main_profit.py"
@@ -2778,7 +2778,6 @@ class ClayTrainingStudio:
         resources = self.state["resources"]
         queued = sum(c.get("status") == "queued" for c in self.state["candidates"])
         examples = sum(1 for _ in self.iter_examples())
-        key_mode = "owner key" if os.environ.get("GEOSEAL_KEY") else "reproducible demo key"
         cluster_parent = self.state["opcode_graph"].get("selected_cluster_parent") or {}
         cluster_parent_label = cluster_parent.get("checkpoint_sha256", "(none)")
         if cluster_parent_label != "(none)":
@@ -2815,7 +2814,7 @@ class ClayTrainingStudio:
             f"{len(self.state['reasoning_benchmarks']['kaggriculture'].get('local_runs', []))} / "
             f"external {self.kaggriculture_benchmark_status()['external_gate']['status']}\n"
             f"  queue:      {queued} candidates\n"
-            f"  integrity:  {'OK' if ok else 'BROKEN'} ({events} chained events; {key_mode})"
+            f"  integrity:  {'OK' if ok else 'BROKEN'} ({events} chained events; configured shared key)"
         )
 
     def help_text(self) -> str:
@@ -3241,7 +3240,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--status", action="store_true")
     args = parser.parse_args(argv)
 
-    studio = ClayTrainingStudio(args.home, args.session, args.model)
+    if not os.environ.get("GEOSEAL_KEY", "").strip():
+        print("error: GEOSEAL_KEY is required for Clay session state and receipts", file=sys.stderr)
+        return 2
+    try:
+        studio = ClayTrainingStudio(args.home, args.session, args.model)
+    except (ValueError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     if args.status:
         print(studio.status_text())
         return 0

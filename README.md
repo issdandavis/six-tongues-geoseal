@@ -15,7 +15,7 @@ A **self-contained Python CLI** that implements the core of the SCBE-AETHERMOORE
 - Built-in `selftest` for round-trip and integrity checks
 - **`explain` subcommand** — free AI navigation via Ollama or HuggingFace
 
-Designed for **secure AI-to-AI messaging**, semantic steganography, and as a playground for post-quantum-ready, context-bound data protection.
+Designed for reversible tokenization and tamper-evident AI-to-AI messages with a shared key.
 
 **Stdlib only.** No pip dependencies required for core operations.
 
@@ -164,7 +164,7 @@ Wraps a payload with a context envelope:
 - User-supplied tag
 - HMAC-SHA256 over the envelope + payload
 
-Any tampering (payload, context, or key) causes verification to fail. Real PQC encryption plugs in underneath via the `GEOSEAL_KEY` environment variable.
+With a trusted shared key, verification detects changes to the payload or context. The payload is hex-encoded, not encrypted. GeoSeal here does not establish sender identity among key holders, prove location, or prevent replay. Set the same high-entropy `GEOSEAL_KEY` on both endpoints; normal seal and verify commands refuse to run without it. The built-in self-test uses a fresh in-memory key.
 
 ### Polyglot representation (represent + execute-to-verify)
 
@@ -281,20 +281,22 @@ python aethermoore.py unblend --pattern KO:2,AV:1,DR:1 --text "..."
 
 ### 5. Wrap a payload in GeoSeal
 
+Set `GEOSEAL_KEY` as shown below before running these commands. The old command names `geoseal-encrypt` and `geoseal-decrypt` remain as compatibility aliases.
+
 ```bash
-python aethermoore.py geoseal-encrypt --lat 48.118 --lon -123.430 --tag "demo" --text "hello"
+python aethermoore.py geoseal-seal --lat 48.118 --lon -123.430 --tag "demo" --text "hello"
 ```
 
 Output is a JSON envelope with spatial tile, timestamp, nonce, tag, payload, and MAC.
 
 ```bash
-python aethermoore.py geoseal-decrypt --sealed '<json>' --expect-tag demo
+python aethermoore.py geoseal-verify --sealed '<json>' --expect-tag demo
 ```
 
-Set a real key in production:
+Before sealing or verifying, provision the same randomly generated key on both endpoints through your secret manager. For a disposable local session on a POSIX shell:
 
 ```bash
-export GEOSEAL_KEY="your-strong-secret"
+export GEOSEAL_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 ```
 
 ### 6. Ask the built-in AI a question
@@ -342,8 +344,8 @@ python aethermoore.py
 | `predict-compress --text STR` | Compare byte and trit causal compression scores |
 | `projection-benchmark [--text STR]` | Test relational projection against matched controls |
 | `trit-overlay` | Overlay trit classes on binary prefix-code space |
-| `geoseal-encrypt --lat N --lon N --tag T --text STR` | Wrap in context envelope |
-| `geoseal-decrypt --sealed JSON [--expect-tag T]` | Verify and unwrap |
+| `geoseal-seal --lat N --lon N --tag T --text STR` | Wrap in context envelope |
+| `geoseal-verify --sealed JSON [--expect-tag T]` | Verify and unwrap |
 | `tongues` | List all six with weights |
 | `explain --tongue T` or `--what "..."` | Ask the built-in AI helper |
 | `(no args)` | Run selftest |
@@ -354,7 +356,7 @@ python aethermoore.py
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
-| `GEOSEAL_KEY` | HMAC key for GeoSeal envelope | insecure default (selftest only) |
+| `GEOSEAL_KEY` | HMAC key for GeoSeal envelope | required for seal/verify; no fallback |
 | `OLLAMA_HOST` | Local Ollama endpoint | `http://127.0.0.1:11434` |
 | `OLLAMA_MODEL` | Ollama model for explain | `llama3.2:3b` |
 | `HF_TOKEN` | HuggingFace Inference API token | none |
@@ -368,7 +370,7 @@ This CLI is the **developer-facing entry point** to SCBE-AETHERMOORE, a patent-p
 
 Use cases:
 
-- **Secure AI-to-AI messaging** — encode payloads in a tongue, seal with context, send over any channel
+- **Tamper-evident AI-to-AI messaging** — encode payloads in a tongue, seal with context, send over any channel
 - **Semantic steganography** — blend streams across multiple tongues for plausible deniability
 - **Data provenance** — every GeoSeal envelope is context-bound and tamper-evident
 - **Learning the framework** — play with the core ideas before pulling in the full pipeline

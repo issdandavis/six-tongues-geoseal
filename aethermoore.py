@@ -24,8 +24,8 @@ Usage:
     python aethermoore.py xlate --src KO --dst AV --text "ko-ka ke-ne"
     python aethermoore.py blend --pattern KO:2,AV:1,DR:1 --text "secret"
     python aethermoore.py unblend --pattern KO:2,AV:1,DR:1 --text "..."
-    python aethermoore.py geoseal-encrypt --lat 48.118 --lon -123.430 --text "msg"
-    python aethermoore.py geoseal-decrypt --sealed '<json>'
+    python aethermoore.py geoseal-seal --lat 48.118 --lon -123.430 --text "msg"
+    python aethermoore.py geoseal-verify --sealed '<json>'
     python aethermoore.py explain --tongue KO
     python aethermoore.py explain --what "blend pattern KO:2,AV:1,DR:1"
     python aethermoore.py entropy --tongue KO --text "hello hello hello"
@@ -1565,12 +1565,11 @@ GEOSEAL_SECRET_ENV = "GEOSEAL_KEY"
 
 
 def _geoseal_key() -> bytes:
-    """Fetch or derive the GeoSeal HMAC key."""
+    """Require a configured shared key for normal use."""
     key = os.environ.get(GEOSEAL_SECRET_ENV)
-    if key:
-        return hashlib.sha256(key.encode()).digest()
-    # Deterministic default for reproducible selftest
-    return hashlib.sha256(b"scbe-aethermoore-default-key-do-not-use-in-production").digest()
+    if not key or not key.strip():
+        raise ValueError(f"{GEOSEAL_SECRET_ENV} is required for GeoSeal seal/verify")
+    return hashlib.sha256(key.encode()).digest()
 
 
 def _healpix_ish(lat: float, lon: float, nside: int = 16) -> int:
@@ -1588,7 +1587,10 @@ def _healpix_ish(lat: float, lon: float, nside: int = 16) -> int:
 
 def geoseal_encrypt(payload: bytes, lat: float, lon: float, tag: str = "") -> dict:
     """Wrap a payload with a context seal. Not actual encryption -- integrity + binding."""
-    key = _geoseal_key()
+    return _geoseal_seal(payload, lat, lon, tag, key=_geoseal_key())
+
+
+def _geoseal_seal(payload: bytes, lat: float, lon: float, tag: str, *, key: bytes) -> dict:
     tile = _healpix_ish(lat, lon)
     ts = int(time.time())
     nonce = secrets.token_hex(8)
@@ -1612,10 +1614,13 @@ def geoseal_encrypt(payload: bytes, lat: float, lon: float, tag: str = "") -> di
 
 def geoseal_decrypt(sealed: dict, expect_tag: str | None = None) -> bytes:
     """Verify integrity, optionally check tag, return the payload."""
+    return _geoseal_verify(sealed, expect_tag, key=_geoseal_key())
+
+
+def _geoseal_verify(sealed: dict, expect_tag: str | None, *, key: bytes) -> bytes:
     required = {"context", "payload_hex", "mac"}
     if not required.issubset(sealed.keys()):
         raise ValueError(f"Missing fields. Need {required}")
-    key = _geoseal_key()
     aad = json.dumps(sealed["context"], sort_keys=True, separators=(",", ":")).encode()
     payload = bytes.fromhex(sealed["payload_hex"])
     expected_mac = hmac.new(key, aad + b"||" + payload, hashlib.sha256).hexdigest()
@@ -1722,8 +1727,8 @@ def _static_help(prompt: str) -> str:
         return (
             "GeoSeal wraps a payload with context metadata (lat/lon tile, timestamp, tag) and binds "
             "an HMAC-SHA256 over the whole envelope. If anyone modifies payload, context, or forgets "
-            "the shared key, verification fails. It's a context-binding layer -- real PQC encryption "
-            "plugs in underneath."
+            "the shared key, verification fails. This authenticates the payload and context; "
+            "it does not encrypt the payload."
         )
     if "tongue" in p or "alphabet" in p:
         tongues_list = ", ".join(f"{t} ({m['name']})" for t, m in TONGUE_META.items())
@@ -1733,7 +1738,7 @@ def _static_help(prompt: str) -> str:
         )
     return (
         "GeoSeal CLI help: encode/decode/xlate/blend/unblend are lossless byte operations. "
-        "geoseal-encrypt/decrypt wraps data in a context envelope. Set HF_TOKEN or run Ollama locally "
+        "geoseal-seal/verify authenticates data and context without encrypting them. Set HF_TOKEN or run Ollama locally "
         "for AI-powered answers. Ask about a specific tongue (KO, AV, RU, CA, UM, DR) or 'blend', "
         "'geoseal', or 'pattern'."
     )
@@ -1919,15 +1924,16 @@ def selftest() -> int:
 
     # GeoSeal wrap/verify
     try:
-        sealed = geoseal_encrypt(sample, 48.118, -123.430, tag="selftest")
-        out = geoseal_decrypt(sealed, expect_tag="selftest")
+        test_key = secrets.token_bytes(32)
+        sealed = _geoseal_seal(sample, 0.0, 0.0, "selftest", key=test_key)
+        out = _geoseal_verify(sealed, "selftest", key=test_key)
         if out != sample:
             errors.append("geoseal wrap/verify payload mismatch")
         # Tamper check
         sealed_bad = dict(sealed)
         sealed_bad["payload_hex"] = sealed["payload_hex"][:-2] + "ff"
         try:
-            geoseal_decrypt(sealed_bad, expect_tag="selftest")
+            _geoseal_verify(sealed_bad, "selftest", key=test_key)
             errors.append("geoseal did not detect tampered payload")
         except ValueError:
             pass
@@ -2080,13 +2086,13 @@ def main() -> int:
     p_ub.add_argument("--pattern", required=True)
     p_ub.add_argument("--text")
 
-    p_ge = sub.add_parser("geoseal-encrypt", help="Wrap a payload with a context seal")
+    p_ge = sub.add_parser("geoseal-seal", aliases=["geoseal-encrypt"], help="Authenticate a payload and context (not encryption)")
     p_ge.add_argument("--lat", type=float, required=True)
     p_ge.add_argument("--lon", type=float, required=True)
     p_ge.add_argument("--tag", default="")
     p_ge.add_argument("--text")
 
-    p_gd = sub.add_parser("geoseal-decrypt", help="Verify and unwrap a sealed payload")
+    p_gd = sub.add_parser("geoseal-verify", aliases=["geoseal-decrypt"], help="Verify the seal and write the original payload")
     p_gd.add_argument("--sealed", required=True, help="JSON string of the sealed object")
     p_gd.add_argument("--expect-tag")
 
@@ -2252,16 +2258,20 @@ def main() -> int:
         sys.stdout.buffer.write(unblend(stream, args.pattern))
         return 0
 
-    if args.cmd == "geoseal-encrypt":
+    if args.cmd in ("geoseal-seal", "geoseal-encrypt"):
         data = _read_text(args)
         if not data:
             print("error: no input (use --text or pipe)", file=sys.stderr)
             return 2
-        sealed = geoseal_encrypt(data, args.lat, args.lon, tag=args.tag)
+        try:
+            sealed = geoseal_encrypt(data, args.lat, args.lon, tag=args.tag)
+        except ValueError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 3
         print(json.dumps(sealed, indent=2))
         return 0
 
-    if args.cmd == "geoseal-decrypt":
+    if args.cmd in ("geoseal-verify", "geoseal-decrypt"):
         try:
             obj = json.loads(args.sealed)
         except json.JSONDecodeError as e:
