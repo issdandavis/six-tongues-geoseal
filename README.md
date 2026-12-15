@@ -1,8 +1,8 @@
 # Six Tongues Tokenizer + GeoSeal CLI
 
-> SCBE-AETHERMOORE cryptographic toolkit for conlang tokenization and context-aware sealing.
+> Reversible byte tokenization and shared-key integrity checks for agent message handoffs.
 
-A **self-contained Python CLI** that implements the core of the SCBE-AETHERMOORE system:
+A **self-contained Python CLI** from the SCBE-AETHERMOORE project:
 
 - Six Sacred Tongues bijective tokenization (256 tokens per tongue)
 - Cross-tongue translation (KO → AV → DR, etc.)
@@ -15,7 +15,7 @@ A **self-contained Python CLI** that implements the core of the SCBE-AETHERMOORE
 - Built-in `selftest` for round-trip and integrity checks
 - **`explain` subcommand** — free AI navigation via Ollama or HuggingFace
 
-Designed for **secure AI-to-AI messaging**, semantic steganography, and as a playground for post-quantum-ready, context-bound data protection.
+Use it to encode bytes reversibly and check a payload and its declared context with a shared key. Tokens and sealed envelopes are not confidential, and verification does not authorize an agent to act.
 
 **Stdlib only.** No pip dependencies required for core operations.
 
@@ -164,7 +164,9 @@ Wraps a payload with a context envelope:
 - User-supplied tag
 - HMAC-SHA256 over the envelope + payload
 
-Any tampering (payload, context, or key) causes verification to fail. Real PQC encryption plugs in underneath via the `GEOSEAL_KEY` environment variable.
+GeoSeal uses HMAC-SHA256 with a shared key to check the payload and context fields. It does not encrypt, provide a post-quantum key exchange or signature, attest a location, or prevent replay by itself. The legacy command names `geoseal-encrypt` and `geoseal-decrypt` mean seal and verify, not encryption and decryption.
+
+**Set a strong private `GEOSEAL_KEY` before sealing or verifying anything you intend to trust.** This branch falls back to a public demo key when the variable is absent. Treat any envelopes created with that fallback as demo data, not authenticated records.
 
 ### Polyglot representation (represent + execute-to-verify)
 
@@ -354,7 +356,7 @@ python aethermoore.py
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
-| `GEOSEAL_KEY` | HMAC key for GeoSeal envelope | insecure default (selftest only) |
+| `GEOSEAL_KEY` | Shared HMAC key for seal/verify | Set explicitly; legacy fallback is public and for demos only |
 | `OLLAMA_HOST` | Local Ollama endpoint | `http://127.0.0.1:11434` |
 | `OLLAMA_MODEL` | Ollama model for explain | `llama3.2:3b` |
 | `HF_TOKEN` | HuggingFace Inference API token | none |
@@ -369,7 +371,7 @@ This CLI is the **developer-facing entry point** to SCBE-AETHERMOORE, a patent-p
 Use cases:
 
 - **Secure AI-to-AI messaging** — encode payloads in a tongue, seal with context, send over any channel
-- **Semantic steganography** — blend streams across multiple tongues for plausible deniability
+- **Multi-tongue representation**: blend reversible token streams; this is not a privacy feature
 - **Data provenance** — every GeoSeal envelope is context-bound and tamper-evident
 - **Learning the framework** — play with the core ideas before pulling in the full pipeline
 
